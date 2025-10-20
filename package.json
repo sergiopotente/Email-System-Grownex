@@ -1,0 +1,71 @@
+{
+  "name": "cold-email-outreach-platform",
+  "version": "0.1.0",
+  "private": true,
+  "description": "MVP de plataforma de cold email outreach con IA - convierte respuestas en reuniones",
+  "engines": {
+    "node": ">=20.0.0",
+    "pnpm": ">=8.0.0"
+  },
+  "scripts": {
+    "dev": "pnpm --filter \"./apps/**\" --parallel start:dev",
+    "dev:api": "pnpm --filter @platform/api start:dev",
+    "dev:web": "pnpm --filter @platform/web start:dev",
+    "dev:workers": "pnpm --filter @platform/workers start:dev",
+    "build": "pnpm -w -r build",
+    "build:all": "pnpm -w -r build",
+    "build:api": "pnpm --filter @platform/api build",
+    "build:web": "pnpm --filter @platform/web build",
+    "build:workers": "pnpm --filter @platform/workers build",
+    "start:api": "pnpm --filter @platform/api start:prod",
+    "start:web": "pnpm --filter @platform/web start:prod",
+    "start:workers": "pnpm --filter @platform/workers start:prod",
+    "test": "pnpm --filter \"./apps/**\" --filter \"./packages/**\" test",
+    "test:unit": "pnpm test",
+    "test:e2e": "pnpm --filter @platform/e2e test:e2e",
+    "test:contracts": "pnpm --filter @platform/contracts test:contracts",
+    "lint": "pnpm --filter \"./apps/**\" --filter \"./packages/**\" lint",
+    "lint:fix": "pnpm --filter \"./apps/**\" --filter \"./packages/**\" lint:fix",
+    "typecheck": "pnpm --filter \"./apps/**\" --filter \"./packages/**\" typecheck",
+    "format": "prettier --write \"**/*.{ts,tsx,js,jsx,json,md,yml,yaml}\"",
+    "format:check": "prettier --check \"**/*.{ts,tsx,js,jsx,json,md,yml,yaml}\"",
+    "clean": "pnpm --filter \"./apps/**\" --filter \"./packages/**\" clean && rimraf node_modules",
+    "docker:up": "docker compose up -d",
+    "docker:down": "docker compose down",
+    "docker:logs": "docker compose logs -f",
+    "db:migrate": "pnpm --filter @platform/api db:migrate",
+    "db:seed": "pnpm --filter @platform/api db:seed",
+    "generate:openapi": "pnpm --filter @platform/api generate:openapi",
+    "prepare": "husky install"
+  },
+  "devDependencies": {
+    "@commitlint/cli": "^18.4.3",
+    "@commitlint/config-conventional": "^18.4.3",
+    "@types/node": "^20.10.5",
+    "@typescript-eslint/eslint-plugin": "^6.15.0",
+    "@typescript-eslint/parser": "^6.15.0",
+    "eslint": "^8.56.0",
+    "eslint-config-prettier": "^9.1.0",
+    "eslint-plugin-import": "^2.29.1",
+    "husky": "^8.0.3",
+    "lint-staged": "^15.2.0",
+    "prettier": "^3.1.1",
+    "turbo": "^1.11.2",
+    "typescript": "^5.3.3"
+  },
+  "packageManager": "pnpm@8.15.0",
+  "lint-staged": {
+    "*.{ts,tsx,js,jsx}": [
+      "eslint --fix",
+      "prettier --write"
+    ],
+    "*.{json,md,yml,yaml}": [
+      "prettier --write"
+    ]
+  },
+  "commitlint": {
+    "extends": [
+      "@commitlint/config-conventional"
+    ]
+  }
+}

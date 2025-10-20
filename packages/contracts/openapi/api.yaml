@@ -1,0 +1,927 @@
+openapi: 3.0.3
+info:
+  title: Cold Email Outreach Platform API
+  description: |
+    API REST para plataforma de cold email outreach con IA.
+
+    ## Autenticación
+    Usa API Key en header: `X-API-Key: your_api_key`
+
+    ## Rate Limiting
+    - 100 requests / minuto por organización
+    - Límites específicos de envío por inbox (30 cold emails/día)
+
+    ## Tracking Spine
+    Todos los eventos heredan tracking completo desde Sequence hasta Deal:
+    - campaign_id → domain_id → inbox_id → sequence_id → template_id → email_msg_id → lead_id → spear_id
+  version: 0.1.0
+  contact:
+    name: API Support
+    email: support@coldoutreach.dev
+
+servers:
+  - url: http://localhost:3001
+    description: Development server
+  - url: https://api.coldoutreach.dev
+    description: Production server
+
+security:
+  - ApiKeyAuth: []
+
+paths:
+  # Health & Metrics
+  /health:
+    get:
+      summary: Health check
+      tags: [System]
+      security: []
+      responses:
+        '200':
+          description: Service is healthy
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    example: ok
+                  timestamp:
+                    type: string
+                    format: date-time
+                  checks:
+                    type: object
+                    properties:
+                      database:
+                        type: string
+                        example: ok
+                      redis:
+                        type: string
+                        example: ok
+
+  /metrics:
+    get:
+      summary: Prometheus metrics
+      tags: [System]
+      security: []
+      responses:
+        '200':
+          description: Metrics in Prometheus format
+          content:
+            text/plain:
+              schema:
+                type: string
+
+  # SPEAR Generation
+  /v1/spear:
+    post:
+      summary: Generar SPEAR para lead
+      description: Usa IA para generar research personalizado (evidence + pain + hypothesis)
+      tags: [SPEAR]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/GenerateSpearRequest'
+      responses:
+        '200':
+          description: SPEAR generado exitosamente
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GenerateSpearResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  # Templates & Quality Gate
+  /v1/templates/validate:
+    post:
+      summary: Validar template con Quality Gate
+      description: |
+        Valida template según reglas:
+        - 60-120 palabras
+        - 1 CTA claro
+        - 0-1 links
+        - Sin PII hardcoded
+        - Tono profesional
+      tags: [Templates]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ValidateTemplateRequest'
+      responses:
+        '200':
+          description: Validación completada
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ValidateTemplateResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+
+  # Send Emails
+  /v1/send:
+    post:
+      summary: Encolar secuencia de emails
+      description: |
+        Encola emails en cola send-batch respetando:
+        - Rate limits (30 cold/día, 1/72h por lead)
+        - Adaptive throttling
+      tags: [Emails]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SendSequenceRequest'
+      responses:
+        '200':
+          description: Secuencia encolada
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SendSequenceResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+
+  # Inbound Email
+  /v1/inbound:
+    post:
+      summary: Ingestar email inbound
+      description: Webhook o IMAP para procesar respuestas
+      tags: [Emails]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/IngestInboundRequest'
+      responses:
+        '200':
+          description: Email encolado para procesamiento
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/IngestInboundResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+
+  # Setter Reply
+  /v1/setter/reply:
+    post:
+      summary: Generar draft de respuesta con slots
+      description: |
+        Draft respuesta del Setter con:
+        - Opciones de fecha/hora
+        - Calendar link
+        - Modo: human, ai_assisted, full_ai
+      tags: [Setter]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SetterReplyRequest'
+      responses:
+        '200':
+          description: Draft generado
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SetterReplyResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  # Meetings
+  /v1/meetings:
+    post:
+      summary: Crear meeting con tracking
+      description: |
+        Crea meeting de 12-15 minutos:
+        - Google Calendar event
+        - Tracking spine heredado
+        - .ics con metadata
+      tags: [Meetings]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateMeetingRequest'
+      responses:
+        '201':
+          description: Meeting creado
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CreateMeetingResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+    get:
+      summary: Listar meetings
+      tags: [Meetings]
+      parameters:
+        - $ref: '#/components/parameters/PageQuery'
+        - $ref: '#/components/parameters/LimitQuery'
+        - name: status
+          in: query
+          schema:
+            type: string
+            enum: [scheduled, completed, no_show, cancelled, rescheduled]
+        - name: lead_id
+          in: query
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Lista de meetings
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Meeting'
+                  pagination:
+                    $ref: '#/components/schemas/PaginationResponse'
+
+  # CRM Integrations - HubSpot
+  /v1/crm/hubspot/sync-meeting:
+    post:
+      summary: Sincronizar meeting a HubSpot
+      description: Stub - crea Meeting en HubSpot con tracking heredado
+      tags: [CRM]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [meeting_id]
+              properties:
+                meeting_id:
+                  type: string
+                  format: uuid
+      responses:
+        '200':
+          description: Sync iniciado
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  hubspot_meeting_id:
+                    type: string
+                  synced_at:
+                    type: string
+                    format: date-time
+
+  # CRM Integrations - GoHighLevel
+  /v1/crm/ghl/sync-opportunity:
+    post:
+      summary: Sincronizar oportunidad a GoHighLevel
+      description: Stub - crea/actualiza Contact y Opportunity en GHL
+      tags: [CRM]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [deal_id]
+              properties:
+                deal_id:
+                  type: string
+                  format: uuid
+      responses:
+        '200':
+          description: Sync iniciado
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  ghl_contact_id:
+                    type: string
+                  ghl_opportunity_id:
+                    type: string
+                  synced_at:
+                    type: string
+                    format: date-time
+
+  # Leads
+  /v1/leads:
+    post:
+      summary: Importar leads
+      tags: [Leads]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ImportLeads'
+      responses:
+        '201':
+          description: Leads importados
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  imported_count:
+                    type: integer
+                  lead_ids:
+                    type: array
+                    items:
+                      type: string
+                      format: uuid
+
+    get:
+      summary: Listar leads
+      tags: [Leads]
+      parameters:
+        - $ref: '#/components/parameters/PageQuery'
+        - $ref: '#/components/parameters/LimitQuery'
+        - name: status
+          in: query
+          schema:
+            type: string
+            enum: [new, contacted, responded, booked, qualified, disqualified]
+      responses:
+        '200':
+          description: Lista de leads
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Lead'
+                  pagination:
+                    $ref: '#/components/schemas/PaginationResponse'
+
+components:
+  securitySchemes:
+    ApiKeyAuth:
+      type: apiKey
+      in: header
+      name: X-API-Key
+
+  parameters:
+    PageQuery:
+      name: page
+      in: query
+      schema:
+        type: integer
+        minimum: 1
+        default: 1
+    LimitQuery:
+      name: limit
+      in: query
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 100
+        default: 20
+
+  schemas:
+    # Common
+    PaginationResponse:
+      type: object
+      required: [page, limit, total, totalPages]
+      properties:
+        page:
+          type: integer
+        limit:
+          type: integer
+        total:
+          type: integer
+        totalPages:
+          type: integer
+
+    # Lead
+    Lead:
+      type: object
+      required: [id, account_id, email, status, created_at, updated_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        account_id:
+          type: string
+          format: uuid
+        email:
+          type: string
+          format: email
+        first_name:
+          type: string
+        last_name:
+          type: string
+        company:
+          type: string
+        title:
+          type: string
+        linkedin_url:
+          type: string
+          format: uri
+        website:
+          type: string
+          format: uri
+        company_size:
+          type: string
+        industry:
+          type: string
+        location:
+          type: string
+        enrichment_data:
+          type: object
+        status:
+          type: string
+          enum: [new, contacted, responded, booked, qualified, disqualified]
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+
+    ImportLeads:
+      type: object
+      required: [leads]
+      properties:
+        leads:
+          type: array
+          items:
+            $ref: '#/components/schemas/CreateLead'
+
+    CreateLead:
+      type: object
+      required: [account_id, email]
+      properties:
+        account_id:
+          type: string
+          format: uuid
+        email:
+          type: string
+          format: email
+        first_name:
+          type: string
+        last_name:
+          type: string
+        company:
+          type: string
+        title:
+          type: string
+        linkedin_url:
+          type: string
+        website:
+          type: string
+        company_size:
+          type: string
+        industry:
+          type: string
+        location:
+          type: string
+        enrichment_data:
+          type: object
+
+    # SPEAR
+    GenerateSpearRequest:
+      type: object
+      required: [lead_id]
+      properties:
+        lead_id:
+          type: string
+          format: uuid
+        use_linkedin:
+          type: boolean
+          default: true
+        use_company_website:
+          type: boolean
+          default: true
+        use_news:
+          type: boolean
+          default: false
+
+    GenerateSpearResponse:
+      type: object
+      required: [spear]
+      properties:
+        spear:
+          $ref: '#/components/schemas/Spear'
+
+    Spear:
+      type: object
+      required:
+        [id, lead_id, evidence, pain, hypothesis, confidence, created_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        lead_id:
+          type: string
+          format: uuid
+        evidence:
+          type: array
+          items:
+            type: object
+            properties:
+              source:
+                type: string
+              url:
+                type: string
+              snippet:
+                type: string
+        pain:
+          type: string
+        hypothesis:
+          type: string
+        micro_case:
+          type: object
+          properties:
+            kpi:
+              type: string
+            current_state:
+              type: string
+            potential_impact:
+              type: string
+        confidence:
+          type: number
+          format: float
+          minimum: 0
+          maximum: 1
+        created_at:
+          type: string
+          format: date-time
+
+    # Templates
+    ValidateTemplateRequest:
+      type: object
+      required: [subject, body]
+      properties:
+        subject:
+          type: string
+        body:
+          type: string
+
+    ValidateTemplateResponse:
+      type: object
+      required: [result]
+      properties:
+        result:
+          $ref: '#/components/schemas/QualityGateResult'
+
+    QualityGateResult:
+      type: object
+      required: [overall_score, passed, checks]
+      properties:
+        overall_score:
+          type: number
+          minimum: 0
+          maximum: 1
+        passed:
+          type: boolean
+        checks:
+          type: object
+          properties:
+            word_count:
+              $ref: '#/components/schemas/QualityGateCheck'
+            has_cta:
+              $ref: '#/components/schemas/QualityGateCheck'
+            link_count:
+              $ref: '#/components/schemas/QualityGateCheck'
+            personalization:
+              $ref: '#/components/schemas/QualityGateCheck'
+            pii_scan:
+              $ref: '#/components/schemas/QualityGateCheck'
+            tone:
+              $ref: '#/components/schemas/QualityGateCheck'
+
+    QualityGateCheck:
+      type: object
+      required: [passed, message]
+      properties:
+        passed:
+          type: boolean
+        message:
+          type: string
+
+    # Email
+    SendSequenceRequest:
+      type: object
+      required: [sequence_id, lead_ids]
+      properties:
+        sequence_id:
+          type: string
+          format: uuid
+        lead_ids:
+          type: array
+          items:
+            type: string
+            format: uuid
+        start_immediately:
+          type: boolean
+          default: false
+
+    SendSequenceResponse:
+      type: object
+      required: [queued_count, job_ids]
+      properties:
+        queued_count:
+          type: integer
+        job_ids:
+          type: array
+          items:
+            type: string
+
+    IngestInboundRequest:
+      type: object
+      required: [email_msg_id, from_email, to_email, subject, body_text]
+      properties:
+        email_msg_id:
+          type: string
+        thread_id:
+          type: string
+        from_email:
+          type: string
+          format: email
+        to_email:
+          type: string
+          format: email
+        subject:
+          type: string
+        body_text:
+          type: string
+        body_html:
+          type: string
+        received_at:
+          type: string
+          format: date-time
+
+    IngestInboundResponse:
+      type: object
+      required: [email_inbound_id, job_id]
+      properties:
+        email_inbound_id:
+          type: string
+          format: uuid
+        job_id:
+          type: string
+
+    # Setter
+    SetterReplyRequest:
+      type: object
+      required: [inbound_email_id]
+      properties:
+        inbound_email_id:
+          type: string
+          format: uuid
+        preferred_dates:
+          type: array
+          items:
+            type: string
+        calendar_link:
+          type: string
+          format: uri
+        setter_mode:
+          type: string
+          enum: [human, ai_assisted, full_ai]
+          default: full_ai
+
+    SetterReplyResponse:
+      type: object
+      required: [draft_subject, draft_body]
+      properties:
+        draft_subject:
+          type: string
+        draft_body:
+          type: string
+        slots:
+          type: object
+          properties:
+            date_options:
+              type: array
+              items:
+                type: string
+            time_options:
+              type: array
+              items:
+                type: string
+            calendar_link:
+              type: string
+              format: uri
+
+    # Meeting
+    Meeting:
+      type: object
+      required:
+        [
+          id,
+          account_id,
+          lead_id,
+          title,
+          start_at,
+          end_at,
+          timezone,
+          status,
+          tracking,
+          created_at,
+          updated_at,
+        ]
+      properties:
+        id:
+          type: string
+          format: uuid
+        account_id:
+          type: string
+          format: uuid
+        lead_id:
+          type: string
+          format: uuid
+        inbound_email_id:
+          type: string
+          format: uuid
+        title:
+          type: string
+        description:
+          type: string
+        start_at:
+          type: string
+          format: date-time
+        end_at:
+          type: string
+          format: date-time
+        timezone:
+          type: string
+        location:
+          type: string
+        calendar_event_id:
+          type: string
+        ics_data:
+          type: string
+        status:
+          type: string
+          enum: [scheduled, completed, no_show, cancelled, rescheduled]
+        completed_at:
+          type: string
+          format: date-time
+        tracking:
+          $ref: '#/components/schemas/TrackingSpine'
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+
+    CreateMeetingRequest:
+      type: object
+      required: [lead_id, title, start_at, timezone, tracking]
+      properties:
+        lead_id:
+          type: string
+          format: uuid
+        inbound_email_id:
+          type: string
+          format: uuid
+        title:
+          type: string
+        description:
+          type: string
+        start_at:
+          type: string
+          format: date-time
+        timezone:
+          type: string
+        duration_minutes:
+          type: integer
+          minimum: 12
+          maximum: 15
+          default: 15
+        tracking:
+          $ref: '#/components/schemas/TrackingSpine'
+
+    CreateMeetingResponse:
+      type: object
+      required: [meeting]
+      properties:
+        meeting:
+          $ref: '#/components/schemas/Meeting'
+        calendar_link:
+          type: string
+          format: uri
+
+    # Tracking
+    TrackingSpine:
+      type: object
+      required: [campaign_id, domain_id, inbox_id, lead_id]
+      properties:
+        campaign_id:
+          type: string
+          format: uuid
+        domain_id:
+          type: string
+          format: uuid
+        inbox_id:
+          type: string
+          format: uuid
+        sequence_id:
+          type: string
+          format: uuid
+        template_id:
+          type: string
+          format: uuid
+        email_msg_id:
+          type: string
+        lead_id:
+          type: string
+          format: uuid
+        spear_id:
+          type: string
+          format: uuid
+        setter_mode:
+          type: string
+          enum: [human, ai_assisted, full_ai]
+
+  responses:
+    BadRequest:
+      description: Bad request
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              success:
+                type: boolean
+                example: false
+              error:
+                type: string
+              details:
+                type: object
+
+    Unauthorized:
+      description: Unauthorized
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              success:
+                type: boolean
+                example: false
+              error:
+                type: string
+                example: Unauthorized
+
+    NotFound:
+      description: Resource not found
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              success:
+                type: boolean
+                example: false
+              error:
+                type: string
+                example: Resource not found
+
+tags:
+  - name: System
+    description: Health checks y métricas
+  - name: Leads
+    description: Gestión de leads
+  - name: SPEAR
+    description: Generación de research personalizado
+  - name: Templates
+    description: Templates y Quality Gates
+  - name: Emails
+    description: Envío e ingest de emails
+  - name: Setter
+    description: AI Setter para booking
+  - name: Meetings
+    description: Gestión de reuniones
+  - name: CRM
+    description: Integraciones con CRMs

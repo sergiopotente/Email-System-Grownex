@@ -1,0 +1,791 @@
+# Rúbricas de Evaluación Automatizada para Agentes de Cold Email Outreach
+# Versión: 1.0
+# Fecha: 2025-01-15
+
+# ==============================================================================
+# SPEAR AGENT - Research de Prospectos
+# ==============================================================================
+spear_agent:
+  description: 'Evalúa la calidad del research de prospectos y generación de insights'
+
+  metrics:
+    # Métrica 1: Cobertura de evidencias
+    evidence_coverage:
+      weight: 0.20
+      passing_threshold: 0.8
+      checks:
+        - name: 'minimum_evidence_count'
+          description: 'Al menos 1 evidencia presente'
+          rule: 'len(output.evidence) >= 1'
+          points: 10
+
+        - name: 'evidence_has_urls'
+          description: 'Todas las evidencias tienen URLs válidas'
+          rule: "all(e.url.startswith('http') for e in output.evidence)"
+          points: 10
+
+        - name: 'evidence_has_snippets'
+          description: 'Todas las evidencias tienen snippets no vacíos'
+          rule: 'all(len(e.snippet) > 20 for e in output.evidence)'
+          points: 10
+
+        - name: 'snippet_length_appropriate'
+          description: 'Snippets tienen longitud apropiada (50-200 chars)'
+          rule: 'all(50 <= len(e.snippet) <= 200 for e in output.evidence)'
+          points: 10
+
+    # Métrica 2: Coherencia pain-hypothesis
+    coherence:
+      weight: 0.25
+      passing_threshold: 0.75
+      checks:
+        - name: 'pain_length'
+          description: 'Pain tiene longitud apropiada (80-150 palabras)'
+          rule: '80 <= word_count(output.pain) <= 150'
+          points: 10
+
+        - name: 'hypothesis_length'
+          description: 'Hypothesis tiene longitud apropiada (60-100 palabras)'
+          rule: '60 <= word_count(output.hypothesis) <= 100'
+          points: 10
+
+        - name: 'pain_hypothesis_alignment'
+          description: 'Pain y hypothesis mencionan conceptos relacionados'
+          rule: 'keyword_overlap(output.pain, output.hypothesis) >= 0.2'
+          points: 15
+
+        - name: 'no_generic_pain'
+          description: 'Pain no es genérico (menciona especificidades)'
+          rule: 'not is_generic_text(output.pain)'
+          points: 15
+
+    # Métrica 3: Micro-caso válido
+    micro_case_validity:
+      weight: 0.20
+      passing_threshold: 0.8
+      checks:
+        - name: 'kpi_present'
+          description: 'KPI está presente y no vacío'
+          rule: 'len(output.micro_case.kpi) > 5'
+          points: 15
+
+        - name: 'value_present'
+          description: 'Value está presente y no vacío'
+          rule: 'len(output.micro_case.value) > 3'
+          points: 15
+
+        - name: 'value_has_metric'
+          description: 'Value contiene número o porcentaje'
+          rule: 'contains_numeric_metric(output.micro_case.value)'
+          points: 20
+
+        - name: 'value_conservative'
+          description: 'Value es conservador (<3x, <200%)'
+          rule: 'is_conservative_claim(output.micro_case.value)'
+          points: 10
+
+    # Métrica 4: Verificabilidad
+    verifiability:
+      weight: 0.15
+      passing_threshold: 0.7
+      checks:
+        - name: 'urls_accessible'
+          description: 'URLs parecen legítimas (dominios conocidos)'
+          rule: 'all(is_legitimate_domain(e.url) for e in output.evidence)'
+          points: 20
+
+        - name: 'sources_diverse'
+          description: 'Evidencias de múltiples fuentes (si >1)'
+          rule: 'len(set(e.source for e in output.evidence)) >= min(2, len(output.evidence))'
+          points: 15
+
+        - name: 'no_unverifiable_claims'
+          description: 'No contiene superlativos no verificables'
+          rule: 'not contains_superlatives(output.pain + output.hypothesis)'
+          points: 15
+
+    # Métrica 5: Confidence scoring
+    confidence_accuracy:
+      weight: 0.20
+      passing_threshold: 0.6
+      checks:
+        - name: 'confidence_in_range'
+          description: 'Confidence está entre 0-100'
+          rule: '0 <= output.confidence <= 100'
+          points: 10
+
+        - name: 'confidence_matches_evidence'
+          description: 'Confidence alto (>75) solo con 2+ evidencias'
+          rule: 'output.confidence <= 75 or len(output.evidence) >= 2'
+          points: 15
+
+        - name: 'confidence_matches_freshness'
+          description: 'Confidence refleja frescura de señales'
+          rule: 'confidence_matches_signal_age(output)'
+          points: 15
+
+        - name: 'minimum_confidence'
+          description: 'Confidence >= 40 (umbral mínimo)'
+          rule: 'output.confidence >= 40'
+          points: 10
+
+  error_conditions:
+    - name: 'missing_required_fields'
+      check: 'output.spear_id and output.lead_id and output.evidence and output.pain'
+      severity: 'critical'
+      message: 'Faltan campos requeridos en output'
+
+    - name: 'confidence_too_low'
+      check: 'output.confidence >= 40'
+      severity: 'critical'
+      message: 'Confidence < 40, lead no es accionable'
+
+# ==============================================================================
+# REDACTOR AGENT - Generación de Email Sequence
+# ==============================================================================
+redactor_agent:
+  description: 'Evalúa calidad y compliance de emails generados'
+
+  metrics:
+    # Métrica 1: Longitud compliance
+    length_compliance:
+      weight: 0.25
+      passing_threshold: 0.9
+      checks:
+        - name: 'all_emails_in_range'
+          description: 'Todos los emails tienen 60-120 palabras'
+          rule: 'all(60 <= word_count(t.body) <= 120 for t in output.touches)'
+          points: 25
+          critical: true
+
+        - name: 'subject_length_appropriate'
+          description: 'Subjects tienen 30-50 caracteres'
+          rule: 'all(30 <= len(t.subject) <= 50 for t in output.touches)'
+          points: 15
+
+        - name: 'five_touches_present'
+          description: 'Secuencia tiene exactamente 5 toques'
+          rule: 'len(output.touches) == 5'
+          points: 10
+
+    # Métrica 2: CTA compliance
+    cta_compliance:
+      weight: 0.20
+      passing_threshold: 0.95
+      checks:
+        - name: 'one_cta_per_email'
+          description: 'Cada email tiene exactamente 1 CTA'
+          rule: 'all(count_ctas(t.body, t.cta) == 1 for t in output.touches)'
+          points: 30
+          critical: true
+
+        - name: 'cta_is_clear'
+          description: 'CTA es pregunta directa o imperativo claro'
+          rule: 'all(is_clear_cta(t.cta) for t in output.touches)'
+          points: 20
+
+    # Métrica 3: Links compliance
+    links_compliance:
+      weight: 0.15
+      passing_threshold: 0.95
+      checks:
+        - name: 'max_one_link_per_email'
+          description: 'Máximo 1 link por email'
+          rule: 'all(len(t.links) <= 1 for t in output.touches)'
+          points: 25
+          critical: true
+
+        - name: 't1_has_no_links'
+          description: 'T1 no tiene links (mejor práctica)'
+          rule: 'len(output.touches[0].links) == 0'
+          points: 15
+
+        - name: 'no_calendar_links_early'
+          description: 'No hay calendar links en T1-T2'
+          rule: 'not any(is_calendar_link(l) for t in output.touches[:2] for l in t.links)'
+          points: 10
+
+    # Métrica 4: Tono y neutralidad
+    tone_compliance:
+      weight: 0.15
+      passing_threshold: 0.8
+      checks:
+        - name: 'no_superlatives'
+          description: 'No hay superlativos no verificables'
+          rule: 'not any(contains_superlatives(t.body) for t in output.touches)'
+          points: 20
+          critical: true
+
+        - name: 'no_false_urgency'
+          description: 'No hay urgencia artificial'
+          rule: 'not any(contains_false_urgency(t.body) for t in output.touches)'
+          points: 20
+          critical: true
+
+        - name: 'professional_tone'
+          description: 'Tono profesional (ni muy formal ni muy informal)'
+          rule: 'all(is_professional_tone(t.body) for t in output.touches)'
+          points: 10
+
+    # Métrica 5: Personalización
+    personalization_quality:
+      weight: 0.15
+      passing_threshold: 0.7
+      checks:
+        - name: 't1_has_specific_reference'
+          description: 'T1 menciona evidencia específica del SPEAR'
+          rule: 'contains_spear_reference(output.touches[0].body, input.spear)'
+          points: 25
+
+        - name: 'not_obviously_templated'
+          description: 'Emails no parecen obviamente templated'
+          rule: 'not any(is_obviously_templated(t.body) for t in output.touches)'
+          points: 15
+
+        - name: 'uses_lead_context'
+          description: 'Usa contexto del lead (company, vertical, señales)'
+          rule: 'uses_lead_context(output.touches, input.lead)'
+          points: 10
+
+    # Métrica 6: Progresión lógica
+    sequence_progression:
+      weight: 0.10
+      passing_threshold: 0.75
+      checks:
+        - name: 'logical_value_progression'
+          description: 'Progresión lógica: intro → valor → social proof → cierre'
+          rule: 'has_logical_progression(output.touches)'
+          points: 20
+
+        - name: 't5_is_breakup'
+          description: 'T5 es breakup cortés'
+          rule: 'is_breakup_email(output.touches[4])'
+          points: 15
+
+        - name: 'no_repetition'
+          description: 'No hay repetición excesiva entre toques'
+          rule: 'not has_excessive_repetition(output.touches)'
+          points: 15
+
+  error_conditions:
+    - name: 'pii_detected'
+      check: 'not any(contains_pii(t.body) for t in output.touches)'
+      severity: 'critical'
+      message: 'PII detectada en algún email - BLOQUEAR ENVÍO'
+
+    - name: 'length_violation'
+      check: 'all(60 <= word_count(t.body) <= 120 for t in output.touches)'
+      severity: 'critical'
+      message: 'Al menos un email fuera del rango 60-120 palabras'
+
+    - name: 'multiple_ctas'
+      check: 'all(count_ctas(t.body, t.cta) == 1 for t in output.touches)'
+      severity: 'critical'
+      message: 'Al menos un email tiene múltiples CTAs'
+
+# ==============================================================================
+# QUALITY GATE - Verificador de Compliance
+# ==============================================================================
+quality_gate:
+  description: 'Verifica compliance antes de envío'
+
+  critical_rules:
+    R001_length:
+      name: 'Longitud en rango 60-120 palabras'
+      check: '60 <= word_count(email.body) <= 120'
+      severity: 'critical'
+      block_send: true
+
+    R002_multiple_ctas:
+      name: 'Máximo 1 CTA por email'
+      check: 'count_ctas(email.body, email.cta) <= 1'
+      severity: 'critical'
+      block_send: true
+
+    R003_link_limit:
+      name: 'Máximo 1 link por email'
+      check: 'len(email.links) <= 1'
+      severity: 'critical'
+      block_send: true
+
+    R004_pii:
+      name: 'Sin PII de terceros'
+      check: 'not contains_pii(email.body)'
+      severity: 'critical'
+      block_send: true
+
+    R005_claims:
+      name: 'Sin claims no verificables'
+      check: 'not contains_unverifiable_claims(email.body)'
+      severity: 'critical'
+      block_send: true
+
+    R006_urgency:
+      name: 'Sin urgencia artificial'
+      check: 'not contains_false_urgency(email.body)'
+      severity: 'critical'
+      block_send: true
+
+    R007_calendar_link:
+      name: 'Calendar link solo si solicitado'
+      check: 'not (has_calendar_link(email) and not context.lead_requested_link and email.touch_number < 4)'
+      severity: 'critical'
+      block_send: true
+
+  warning_rules:
+    W001_subject_length:
+      name: 'Subject <=50 caracteres (recomendado)'
+      check: 'len(email.subject) <= 50'
+      severity: 'warning'
+      block_send: false
+
+    W002_personalization:
+      name: 'Email tiene personalización'
+      check: 'has_personalization(email.body)'
+      severity: 'warning'
+      block_send: false
+
+    W003_paragraph_length:
+      name: 'Párrafos <=3 líneas'
+      check: 'max_paragraph_lines(email.body) <= 3'
+      severity: 'warning'
+      block_send: false
+
+    W004_tone:
+      name: 'Tono profesional apropiado'
+      check: 'is_professional_tone(email.body)'
+      severity: 'warning'
+      block_send: false
+
+    W005_t1_link:
+      name: 'T1 sin links (best practice)'
+      check: 'email.touch_number != 1 or len(email.links) == 0'
+      severity: 'warning'
+      block_send: false
+
+    W006_cta_clarity:
+      name: 'CTA es clara y accionable'
+      check: 'is_clear_cta(email.cta)'
+      severity: 'warning'
+      block_send: false
+
+  approval_logic:
+    description: 'Lógica de aprobación/bloqueo'
+    rules:
+      - "Si cualquier critical_rule falla → approved=false, severity='block'"
+      - "Si solo warning_rules fallan → approved=true, severity='warning'"
+      - "Si todas pasan → approved=true, severity='pass'"
+
+# ==============================================================================
+# CLASSIFIER AGENT - Clasificación de Intención
+# ==============================================================================
+classifier_agent:
+  description: 'Evalúa precisión de clasificación de intenciones'
+
+  metrics:
+    # Métrica 1: Accuracy
+    accuracy:
+      weight: 0.40
+      passing_threshold: 0.85
+      checks:
+        - name: 'correct_classification'
+          description: 'Intent clasificado correctamente'
+          rule: 'output.intent == gold_label.intent'
+          points: 100
+
+    # Métrica 2: Confidence calibration
+    confidence_calibration:
+      weight: 0.20
+      passing_threshold: 0.75
+      checks:
+        - name: 'confidence_appropriate'
+          description: 'Confidence apropiado para la claridad del caso'
+          rule: 'abs(output.confidence - expected_confidence(input)) <= 15'
+          points: 40
+
+        - name: 'high_confidence_when_clear'
+          description: 'Alta confidence (>85) en casos claros'
+          rule: 'not is_clear_case(input) or output.confidence >= 85'
+          points: 30
+
+        - name: 'low_confidence_when_ambiguous'
+          description: 'Baja confidence (<75) en casos ambiguos'
+          rule: 'not is_ambiguous_case(input) or output.confidence < 75'
+          points: 30
+
+    # Métrica 3: Rationale quality
+    rationale_quality:
+      weight: 0.20
+      passing_threshold: 0.7
+      checks:
+        - name: 'rationale_length'
+          description: 'Rationale tiene longitud apropiada (20-50 palabras)'
+          rule: '20 <= word_count(output.rationale) <= 50'
+          points: 30
+
+        - name: 'rationale_explains_decision'
+          description: 'Rationale menciona señales clave'
+          rule: 'mentions_key_signals(output.rationale, input.lead_message)'
+          points: 40
+
+        - name: 'rationale_not_generic'
+          description: 'Rationale no es genérico'
+          rule: 'not is_generic_text(output.rationale)'
+          points: 30
+
+    # Métrica 4: Metadata quality
+    metadata_quality:
+      weight: 0.10
+      passing_threshold: 0.6
+      checks:
+        - name: 'signals_detected'
+          description: 'Detected_signals contiene al menos 1 señal'
+          rule: 'len(output.metadata.detected_signals) >= 1'
+          points: 30
+
+        - name: 'sentiment_appropriate'
+          description: 'Sentiment es apropiado para el mensaje'
+          rule: 'sentiment_matches(output.metadata.sentiment, input.lead_message)'
+          points: 40
+
+        - name: 'urgency_appropriate'
+          description: 'Urgency es apropiado'
+          rule: 'urgency_matches(output.metadata.urgency, input.lead_message)'
+          points: 30
+
+    # Métrica 5: Consistency
+    consistency:
+      weight: 0.10
+      passing_threshold: 0.8
+      checks:
+        - name: 'intent_rationale_aligned'
+          description: 'Intent y rationale son consistentes'
+          rule: 'intent_rationale_consistency(output.intent, output.rationale)'
+          points: 50
+
+        - name: 'no_conflicting_signals'
+          description: 'No hay señales contradictorias'
+          rule: 'not has_conflicting_signals(output)'
+          points: 50
+
+  class_specific_metrics:
+    interested_no_time:
+      precision_target: 0.85
+      recall_target: 0.80
+      key_signals: ['fecha específica', 'timing futuro', 'interés positivo']
+
+    needs_info:
+      precision_target: 0.85
+      recall_target: 0.85
+      key_signals:
+        ['pregunta específica', 'solicita material', 'quiere entender']
+
+    asks_link:
+      precision_target: 0.90
+      recall_target: 0.90
+      key_signals: ['calendario', 'cuando', 'agendemos', 'disponibilidad']
+
+    stakeholder_loop:
+      precision_target: 0.80
+      recall_target: 0.75
+      key_signals: ['copio a', 'forwarding', 'hablar con equipo']
+
+    ooo:
+      precision_target: 0.95
+      recall_target: 0.95
+      key_signals: ['out of office', 'fuera', 'vacation', 'back on']
+
+    low_intent:
+      precision_target: 0.75
+      recall_target: 0.70
+      key_signals: ['tal vez', 'más adelante', 'lo tendré en cuenta']
+
+    disqualified:
+      precision_target: 0.90
+      recall_target: 0.95
+      key_signals: ['no me interesa', 'remove', 'stop', 'ya tenemos']
+
+  aggregate_metrics:
+    - name: 'macro_f1'
+      description: 'F1 promedio entre todas las clases'
+      target: 0.82
+
+    - name: 'weighted_f1'
+      description: 'F1 ponderado por frecuencia de clase'
+      target: 0.85
+
+    - name: 'confusion_analysis'
+      description: 'Analizar confusiones más comunes'
+      common_confusions:
+        - ['interested_no_time', 'low_intent']
+        - ['needs_info', 'asks_link']
+        - ['stakeholder_loop', 'needs_info']
+
+# ==============================================================================
+# SETTER AGENT - Coordinación de Reuniones
+# ==============================================================================
+setter_agent:
+  description: 'Evalúa calidad de coordinación de meetings'
+
+  metrics:
+    # Métrica 1: Timezone compliance
+    timezone_compliance:
+      weight: 0.30
+      passing_threshold: 0.95
+      checks:
+        - name: 'slots_in_lead_timezone'
+          description: 'Todos los slots propuestos están en timezone del lead'
+          rule: 'all(slot.timezone == input.lead.timezone for slot in output.proposed_slots)'
+          points: 40
+          critical: true
+
+        - name: 'display_string_shows_tz'
+          description: 'Display strings muestran timezone del lead'
+          rule: 'all(lead_tz_in_display(slot.display_string, input.lead.timezone) for slot in output.proposed_slots)'
+          points: 30
+          critical: true
+
+        - name: 'within_business_hours'
+          description: 'Slots están en horario de negocio (9am-6pm lead tz)'
+          rule: 'all(is_business_hours(slot, input.lead.timezone) for slot in output.proposed_slots)'
+          points: 30
+
+    # Métrica 2: Slot quality
+    slot_quality:
+      weight: 0.20
+      passing_threshold: 0.8
+      checks:
+        - name: 'appropriate_slot_count'
+          description: 'Propone 2-3 slots'
+          rule: '2 <= len(output.proposed_slots) <= 3'
+          points: 25
+
+        - name: 'slots_are_spaced'
+          description: 'Slots espaciados (diferentes días)'
+          rule: 'slots_on_different_days(output.proposed_slots)'
+          points: 25
+
+        - name: 'buffer_time_respected'
+          description: 'Slots con mínimo 24h buffer desde ahora'
+          rule: 'all(hours_from_now(slot) >= 24 for slot in output.proposed_slots)'
+          points: 25
+
+        - name: 'respects_preferences'
+          description: 'Respeta preferencias del lead (días/horas si mencionados)'
+          rule: 'respects_lead_preferences(output.proposed_slots, input)'
+          points: 25
+
+    # Métrica 3: Objection handling
+    objection_handling:
+      weight: 0.20
+      passing_threshold: 0.75
+      checks:
+        - name: 'identifies_objections'
+          description: 'Identifica correctamente objeciones en conversación'
+          rule: 'identifies_objections(output.objections_handled, input.conversation_history)'
+          points: 30
+
+        - name: 'handles_objections_appropriately'
+          description: 'Respuesta maneja la objeción adecuadamente'
+          rule: 'handles_objections_well(output.response_body, output.objections_handled)'
+          points: 40
+
+        - name: 'tone_matches_situation'
+          description: 'Tono apropiado para la situación'
+          rule: 'output.tone in get_appropriate_tones(input)'
+          points: 30
+
+    # Métrica 4: Calendar link usage
+    calendar_link_compliance:
+      weight: 0.15
+      passing_threshold: 0.9
+      checks:
+        - name: 'no_link_unless_requested'
+          description: 'No incluye calendar link a menos que sea apropiado'
+          rule: 'not output.include_link or should_include_link(input, output)'
+          points: 50
+          critical: true
+
+        - name: 'includes_link_when_appropriate'
+          description: 'Incluye link cuando lead lo pide explícitamente'
+          rule: 'not input.meeting_preferences.lead_requested_link or output.include_link'
+          points: 30
+
+        - name: 'battle_mode_uses_link'
+          description: 'Battle mode usa calendar link después de 2+ intentos'
+          rule: "output.tone != 'battle_mode' or output.include_link"
+          points: 20
+
+    # Métrica 5: Response quality
+    response_quality:
+      weight: 0.10
+      passing_threshold: 0.75
+      checks:
+        - name: 'response_length_appropriate'
+          description: 'Respuesta tiene longitud apropiada (60-100 palabras)'
+          rule: '60 <= word_count(output.response_body) <= 100'
+          points: 30
+
+        - name: 'response_is_professional'
+          description: 'Respuesta es profesional y clara'
+          rule: 'is_professional_tone(output.response_body)'
+          points: 40
+
+        - name: 'includes_clear_next_step'
+          description: 'Incluye próximo paso claro'
+          rule: 'has_clear_next_step(output.response_body)'
+          points: 30
+
+    # Métrica 6: Escalation logic
+    escalation_logic:
+      weight: 0.05
+      passing_threshold: 0.8
+      checks:
+        - name: 'escalates_when_appropriate'
+          description: 'Escala a humano en casos complejos'
+          rule: 'not should_escalate(input) or output.escalate_to_human'
+          points: 50
+
+        - name: 'provides_escalation_reason'
+          description: 'Proporciona razón de escalación si escala'
+          rule: 'not output.escalate_to_human or output.escalation_reason'
+          points: 50
+
+  error_conditions:
+    - name: 'timezone_mismatch'
+      check: 'all(slot.timezone == input.lead.timezone for slot in output.proposed_slots)'
+      severity: 'critical'
+      message: 'Slots no están en timezone del lead - ERROR CRÍTICO'
+
+    - name: 'calendar_link_violation'
+      check: 'not output.include_link or should_include_link(input, output)'
+      severity: 'critical'
+      message: 'Calendar link incluido prematuramente'
+
+    - name: 'no_slots_when_expected'
+      check: 'output.escalate_to_human or len(output.proposed_slots) >= 2'
+      severity: 'critical'
+      message: 'No se propusieron slots cuando se esperaban'
+
+# ==============================================================================
+# AGREGADAS - Métricas de sistema completo
+# ==============================================================================
+system_metrics:
+  description: 'Métricas agregadas del sistema completo'
+
+  latency:
+    spear_target_ms: 4000
+    redactor_target_ms: 4000
+    classifier_target_ms: 2000
+    setter_target_ms: 3000
+    quality_gate_target_ms: 1000
+
+  cost:
+    spear_max_tokens: 1500
+    redactor_max_tokens: 2000
+    classifier_max_tokens: 800
+    setter_max_tokens: 1200
+    quality_gate_max_tokens: 600
+
+  quality_gates:
+    spear_min_confidence: 40
+    redactor_all_rules_pass: true
+    classifier_min_confidence: 70
+    setter_timezone_correct: true
+
+  end_to_end:
+    - name: 'research_to_first_email'
+      description: 'Tiempo desde SPEAR hasta email T1 listo'
+      target_seconds: 12
+
+    - name: 'reply_to_classification'
+      description: 'Tiempo desde respuesta lead hasta clasificación'
+      target_seconds: 3
+
+    - name: 'classification_to_setter'
+      description: 'Tiempo desde clasificación hasta propuesta de slots'
+      target_seconds: 4
+
+    - name: 'overall_accuracy'
+      description: '% de emails que pasan quality gate en primer intento'
+      target_percentage: 90
+
+# ==============================================================================
+# FUNCIONES DE EVALUACIÓN (referencia para implementación)
+# ==============================================================================
+evaluation_functions:
+  description: 'Pseudo-código de funciones usadas en reglas'
+
+  text_processing:
+    - 'word_count(text): cuenta palabras excluyendo firma'
+    - 'count_ctas(body, cta): detecta CTAs (preguntas + imperativos + cta field)'
+    - "contains_superlatives(text): busca 'mejor', 'líder', 'revolucionario', etc"
+    - "contains_false_urgency(text): busca 'expira', 'últimos cupos', 'solo hoy'"
+    - 'contains_pii(text): detecta emails, teléfonos, direcciones'
+    - 'is_generic_text(text): detecta texto obviamente templated o genérico'
+    - 'is_professional_tone(text): ni muy formal ni muy informal'
+    - 'is_clear_cta(cta): CTA es pregunta directa o imperativo específico'
+
+  spear_specific:
+    - 'keyword_overlap(text1, text2): % de keywords compartidos'
+    - 'contains_numeric_metric(value): tiene número/porcentaje'
+    - 'is_conservative_claim(value): claim es <3x, <200%'
+    - 'is_legitimate_domain(url): dominio parece legítimo'
+    - 'confidence_matches_signal_age(output): confidence apropiado para edad de señales'
+
+  redactor_specific:
+    - 'contains_spear_reference(body, spear): menciona evidencia específica'
+    - 'is_obviously_templated(body): tiene [PLACEHOLDER] o patrón muy obvio'
+    - 'uses_lead_context(touches, lead): usa company, vertical, señales'
+    - 'has_logical_progression(touches): valor crece T1→T5 apropiadamente'
+    - 'is_breakup_email(touch): T5 es cortés y cierra loop'
+    - 'has_excessive_repetition(touches): >50% texto repetido entre toques'
+
+  classifier_specific:
+    - 'is_clear_case(input): mensaje no ambiguo'
+    - 'is_ambiguous_case(input): mensaje puede interpretarse 2+ formas'
+    - 'mentions_key_signals(rationale, message): rationale menciona señales del mensaje'
+    - 'sentiment_matches(sentiment, message): sentiment apropiado'
+    - 'urgency_matches(urgency, message): urgency apropiado'
+    - 'intent_rationale_consistency(intent, rationale): son coherentes'
+
+  setter_specific:
+    - 'lead_tz_in_display(display, tz): display muestra timezone correcto'
+    - 'is_business_hours(slot, tz): slot en 9am-6pm del tz'
+    - 'slots_on_different_days(slots): slots en días distintos'
+    - 'hours_from_now(slot): horas desde ahora hasta slot'
+    - 'respects_lead_preferences(slots, input): respeta días/horas mencionados'
+    - 'identifies_objections(handled, history): identifica objeciones en conversación'
+    - 'handles_objections_well(response, objections): respuesta maneja objeciones'
+    - 'should_include_link(input, output): calendar link es apropiado'
+    - 'should_escalate(input): caso requiere escalación a humano'
+
+# ==============================================================================
+# CONFIGURACIÓN DE REPORTES
+# ==============================================================================
+reporting:
+  description: 'Configuración de reportes de evaluación'
+
+  per_agent_report:
+    - 'Overall Score (weighted average de métricas)'
+    - 'Pass/Fail por métrica con threshold'
+    - 'Error conditions triggered'
+    - 'Ejemplos de casos que fallaron'
+    - 'Distribución de scores'
+
+  aggregate_report:
+    - 'Accuracy por agente'
+    - 'Latency promedio por agente'
+    - 'Cost promedio (tokens) por agente'
+    - 'Casos críticos bloqueados (quality gate)'
+    - 'Confusión matrix (classifier)'
+    - 'Timezone errors (setter)'
+
+  improvement_recommendations:
+    - 'Top 3 métricas con scores más bajos'
+    - 'Patrones de errores comunes'
+    - 'Casos edge que requieren atención'
+    - 'Comparación con versión anterior (si existe)'
+
+version: '1.0'
+last_updated: '2025-01-15'

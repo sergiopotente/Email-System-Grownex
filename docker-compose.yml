@@ -1,0 +1,110 @@
+services:
+  # PostgreSQL 15 con pgvector
+  postgres:
+    image: pgvector/pgvector:pg15
+    container_name: cold-outreach-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: platform
+      POSTGRES_PASSWORD: platform_dev
+      POSTGRES_DB: cold_outreach
+      POSTGRES_INITDB_ARGS: '-E UTF8 --locale=en_US.utf8'
+    ports:
+      - '5432:5432'
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+      - ./infra/postgres/init.sql:/docker-entrypoint-initdb.d/init.sql
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U platform -d cold_outreach']
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # Redis 7
+  redis:
+    image: redis:7-alpine
+    container_name: cold-outreach-redis
+    restart: unless-stopped
+    command: redis-server --appendonly yes
+    ports:
+      - '6379:6379'
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: ['CMD', 'redis-cli', 'ping']
+      interval: 10s
+      timeout: 3s
+      retries: 5
+
+  # Mailhog - SMTP fake + Web UI
+  mailhog:
+    image: mailhog/mailhog:latest
+    container_name: cold-outreach-mailhog
+    restart: unless-stopped
+    ports:
+      - '1025:1025' # SMTP server
+      - '8025:8025' # Web UI
+    environment:
+      MH_STORAGE: maildir
+      MH_MAILDIR_PATH: /maildir
+    volumes:
+      - mailhog-data:/maildir
+
+  # IMAP Server simulado (usando GreenMail)
+  # En producción esto sería Gmail/Outlook IMAP
+  imap-server:
+    image: greenmail/standalone:latest
+    container_name: cold-outreach-imap
+    restart: unless-stopped
+    ports:
+      - '1143:3143' # IMAP no seguro (puerto personalizado)
+      - '143:3143' # IMAP no seguro (puerto estándar)
+      - '1993:3993' # IMAPS seguro (puerto personalizado)
+      - '993:3993' # IMAPS seguro (puerto estándar)
+      - '3025:3025' # SMTP alternativo
+    environment:
+      GREENMAIL_OPTS: '-Dgreenmail.setup.test.all -Dgreenmail.hostname=0.0.0.0 -Dgreenmail.users=test@example.com:test'
+      GREENMAIL_VERBOSE: 'true'
+
+  # pgAdmin (opcional, para debugging)
+  pgadmin:
+    image: dpage/pgadmin4:latest
+    container_name: cold-outreach-pgadmin
+    restart: unless-stopped
+    environment:
+      PGADMIN_DEFAULT_EMAIL: admin@example.com
+      PGADMIN_DEFAULT_PASSWORD: admin
+      PGADMIN_CONFIG_SERVER_MODE: 'False'
+      PGADMIN_CONFIG_MASTER_PASSWORD_REQUIRED: 'False'
+    ports:
+      - '5050:80'
+    volumes:
+      - pgadmin-data:/var/lib/pgadmin
+    depends_on:
+      - postgres
+    profiles:
+      - debug
+
+  # Redis Commander (opcional, para debugging)
+  redis-commander:
+    image: rediscommander/redis-commander:latest
+    container_name: cold-outreach-redis-commander
+    restart: unless-stopped
+    environment:
+      REDIS_HOSTS: local:redis:6379
+    ports:
+      - '8081:8081'
+    depends_on:
+      - redis
+    profiles:
+      - debug
+
+volumes:
+  postgres-data:
+  redis-data:
+  mailhog-data:
+  pgadmin-data:
+
+networks:
+  default:
+    name: cold-outreach-network

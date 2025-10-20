@@ -1,0 +1,12 @@
+# Migrations directory
+
+Las migraciones se crearán aquí cuando se generen con:
+
+```bash
+pnpm db:migrate:create src/database/migrations/MigrationName
+```
+
+NOTA: En desarrollo, la API usa `synchronize: true` (ver database.module.ts),
+por lo que las tablas se crean/actualizan automáticamente.
+
+Solo usa migraciones para producción o cambios de schema complejos.

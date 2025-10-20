@@ -1,0 +1,10 @@
+{
+  "ignorePatterns": [
+    "src/**/*.d.ts",
+    "src/**/*.js"
+  ],
+  "rules": {
+    "import/export": "off"
+  }
+}
+
